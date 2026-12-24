@@ -1,0 +1,66 @@
+# Builds the TinyTones installers for Windows and Mac and puts them in Releases here.
+# The code itself lives in a private repo. It is fetched with a read-only key (the secret CODE_TOKEN) and never published or shown in this log.
+# There is no pull_request trigger on purpose: only the owner can start a build, so nobody else can reach the key.
+name: Build TinyTones
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to build
+        default: tinytones-v1
+      os:
+        description: both, windows-latest or macos-15-intel
+        default: both
+  push:
+    branches: [main]
+    paths: [BUILD]
+permissions:
+  contents: write
+concurrency: { group: build, cancel-in-progress: false }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((!inputs.os || inputs.os == 'both') && '["windows-latest", "macos-15-intel"]' || format('["{0}"]', inputs.os)) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: { run: { shell: bash, working-directory: code/app } }
+    steps:
+      - name: Is the key there?
+        working-directory: .
+        env: { HAS: "${{ secrets.CODE_TOKEN != '' }}" }
+        run: if [ "$HAS" != true ]; then echo "::error::Add the secret CODE_TOKEN first (Settings, Secrets and variables, Actions)."; exit 1; fi
+      - uses: actions/checkout@v4
+        with: { path: here }
+      - id: want
+        working-directory: here
+        env: { ASKED: "${{ inputs.ref }}" }
+        run: R="${ASKED:-$(head -1 BUILD | tr -d '[:space:]')}"; echo "$R" | grep -qE '^[A-Za-z0-9._/-]{3,80}$'; echo "ref=$R" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: { repository: ADVANCE-GEN/TINYTONES, ref: "${{ steps.want.outputs.ref }}", token: "${{ secrets.CODE_TOKEN }}", path: code, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund --loglevel=error
+      - name: Add the pets
+        run: node tools/fetch-pets.mjs > /dev/null
+      - name: Tests
+        run: npm test > "$RUNNER_TEMP/test.log" 2>&1 && grep -E '^(#|.) (pass|fail) ' "$RUNNER_TEMP/test.log" || { grep -E '^(not ok|.*✖)' "$RUNNER_TEMP/test.log" | head -20; exit 1; }
+      - name: Build
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+        run: npx electron-builder ${{ startsWith(matrix.os, 'macos') && '--mac' || '--win' }} --publish never
+      - name: The finished app must start and pass its own check before anyone gets it
+        run: |
+          export TT_SMOKE="$PWD/smoke.txt" TT_USERDATA="$PWD/smoke-data" TT_TEST=1
+          if [ "$RUNNER_OS" = "Windows" ]; then export TT_SMOKE="$(cygpath -w "$TT_SMOKE")" TT_USERDATA="$(cygpath -w "$TT_USERDATA")"; APP="dist/win-unpacked/Tiny Tones.exe"; else APP="dist/mac-universal/Tiny Tones.app/Contents/MacOS/Tiny Tones"; fi
+          "$APP" > /dev/null 2>&1 & PID=$!
+          for i in $(seq 1 90); do [ -f smoke.txt ] && break; sleep 1; done
+          kill $PID 2>/dev/null || true
+          grep '^OK' smoke.txt
+      - name: Put them in Releases
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          VER="v$(node -p "require('./package.json').version")"; R="$GITHUB_REPOSITORY"
+          gh release view "$VER" --repo "$R" >/dev/null 2>&1 || gh release create "$VER" --repo "$R" --title "TinyTones $VER" --notes "TinyTones desktop app $VER for Mac and Windows." --latest || true
+          sleep 5; shopt -s nullglob; FILES=(dist/*.dmg dist/*.zip dist/*.exe dist/*.blockmap dist/latest*.yml); echo "Uploading: ${FILES[*]}"
+          gh release upload "$VER" "${FILES[@]}" --repo "$R" --clobber
