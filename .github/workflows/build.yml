@@ -29,7 +29,7 @@ jobs:
     steps:
       - name: Is the key there?
         working-directory: .
-        env: { HAS: "${{ (secrets.CODE_TOKEN || secrets.TINYTONE_DEVELOPMENT || secrets.TINYTONES_DEVELOPMENT || secrets.TINYTONEDEVELOPMENT || secrets.TINYTONESDEVELOPMENT || secrets.TINYTONE_DEV) != '' }}" }
+        env: { HAS: "${{ secrets.CODE_TOKEN != '' }}" }
         run: if [ "$HAS" != true ]; then echo "::error::Add the secret CODE_TOKEN first (Settings, Secrets and variables, Actions)."; exit 1; fi
       - uses: actions/checkout@v4
         with: { path: here }
@@ -38,7 +38,7 @@ jobs:
         env: { ASKED: "${{ inputs.ref }}" }
         run: R="${ASKED:-$(head -1 BUILD | tr -d '[:space:]')}"; echo "$R" | grep -qE '^[A-Za-z0-9._/-]{3,80}$'; echo "ref=$R" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
-        with: { repository: ADVANCE-GEN/TINYTONES, ref: "${{ steps.want.outputs.ref }}", token: "${{ secrets.CODE_TOKEN || secrets.TINYTONE_DEVELOPMENT || secrets.TINYTONES_DEVELOPMENT || secrets.TINYTONEDEVELOPMENT || secrets.TINYTONESDEVELOPMENT || secrets.TINYTONE_DEV }}", path: code, persist-credentials: false }
+        with: { repository: ADVANCE-GEN/TINYTONES, ref: "${{ steps.want.outputs.ref }}", token: "${{ secrets.CODE_TOKEN }}", path: code, persist-credentials: false }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm install --no-audit --no-fund --loglevel=error
