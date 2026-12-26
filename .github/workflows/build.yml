@@ -46,7 +46,7 @@ jobs:
         run: node tools/fetch-pets.mjs > /dev/null
       - name: Tests
         run: |
-          if npm test > "$RUNNER_TEMP/test.log" 2>&1; then grep -aE '(pass|fail) [0-9]+$' "$RUNNER_TEMP/test.log" || true; else echo "A test failed:"; grep -aE '^not ok|✖' "$RUNNER_TEMP/test.log" | head -20; exit 1; fi
+          if npm test > "$RUNNER_TEMP/test.log" 2>&1; then grep -aE '(pass|fail) [0-9]+$' "$RUNNER_TEMP/test.log" || true; else echo "A test failed:"; grep -aE -A22 '^not ok|✖' "$RUNNER_TEMP/test.log" | head -80; grep -a 'windows seen' "$RUNNER_TEMP/test.log" || true; exit 1; fi; grep -a 'windows seen' "$RUNNER_TEMP/test.log" || true
       - name: Build
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
         run: npx electron-builder ${{ startsWith(matrix.os, 'macos') && '--mac' || '--win' }} --publish never
